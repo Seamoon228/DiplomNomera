@@ -1,109 +1,180 @@
-# Fuel Type Resolver (MVP)
+# Определение типа топлива по госномеру (диплом / АЗС)
 
-MVP service for:
+Сервис для работников АЗС: по фото номера определяется госномер (OCR), по номеру — тип топлива (бензин, дизель и т.д.) с сайта Автокод. Результаты кэшируются в SQLite, повторный запрос к сайту только когда запись устарела.
 
-1. receiving recognized car plate number from camera/OCR,
-2. looking up fuel type with DB cache-first strategy,
-3. parsing external source only when record is missing or stale,
-4. storing history of recognition events.
+## Что умеет
 
-## Flow
+1. **GUI** (`run_gui.py`) — экран колонок АЗС, отладка с прикреплением фото, админка (БД, TTL), журнал в реальном времени.
+2. **Консоль** (`run.py`) — меню: watcher папки, API, selftest OCR, GUI.
+3. **REST API** (`app/main.py`) — интеграция с камерой/OCR без встроенного распознавания в API.
+4. **Watcher** — кладёте фото в `data/inbox`, обработка автоматически.
 
-- `POST /recognize-event`
-  - normalize plate
-  - check cache (`vehicles`)
-  - if stale/missing -> parse source website
-  - save/update in DB
-  - save event in `recognition_events`
-  - return `fuel_type`
+## Схема работы
 
-## Quick start
+1. Получить номер (OCR или клиент передаёт готовый).
+2. Проверить кэш в таблице `vehicles`.
+3. Если записи нет или истёк срок `next_recheck_at` — запрос к Автокоду (Playwright + Chrome).
+4. Сохранить/обновить `vehicles`, записать событие в `recognition_events`.
+5. Вернуть тип топлива на экран / в API.
 
-1. Create and activate virtual env.
-2. Install deps:
+## Быстрый старт (Windows)
 
-```bash
+### 1. Окружение
+
+```powershell
+cd d:\DIPLOM_NOMERA_c
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 python -m playwright install chromium
 python -m playwright install chrome
 ```
 
-OCR (optional heavy deps) is included in `requirements.txt` via PaddleOCR/PaddlePaddle.
-First OCR call may take time (model init); next calls are much faster.
+Первый запуск OCR (PaddleOCR) может занять несколько минут — модели подгружаются один раз.
 
-3. Create `.env` from `.env.example`.
-4. On first run the app creates `data/app.db` and folders automatically (DB is **not** stored in git).
-5. Run API:
+### 2. Настройки
 
-```bash
-uvicorn app.main:app --reload --port 8000
+```powershell
+copy .env.example .env
 ```
 
-Open docs: <http://127.0.0.1:8000/docs>
+Отредактируйте `.env` при необходимости. Файл `.env` в Git **не кладём**.
 
-**Полная документация API (рус.):** [docs/API.md](docs/API.md)
+### 3. Запуск GUI (основной режим для АЗС)
 
-## Main endpoints
+```powershell
+.venv\Scripts\python.exe run_gui.py
+```
 
-- `GET /health`
-- `POST /recognize-event`
-- `GET /vehicle/{plate}`
-- `POST /recheck/run_due?limit=100`
+Или из меню `run.py` → пункт **8**.
 
-## Recheck policy
+- **Сервис → Отладка** — прикрепить фото к колонке.
+- **Сервис → Администрирование** — БД, TTL в днях, журнал.
+- **Сервис → Журнал (live)** — логи OCR, парсера, обновлений по TTL.
 
-- success (`ok`) -> next recheck in 30 days
-- unknown/not_found -> next recheck in 7 days
-- parse error -> retry in 1 day
+Другое число колонок:
 
-Configure via env:
+```powershell
+.venv\Scripts\python.exe run_gui.py --columns 8
+```
 
-- `TTL_OK_DAYS`
-- `TTL_UNKNOWN_DAYS`
-- `TTL_ERROR_DAYS`
+### 4. База данных
 
-Scheduled refresh runs by cron from `RECHECK_CRON` (UTC), default: daily at 03:00.
+При первом запуске создаются автоматически:
 
-## Debug console app (watch folder)
+- `data/app.db` — пустая БД;
+- `data/inbox`, `data/processed`, `data/failed`;
+- каталог профиля браузера для парсинга.
 
-Create images in `WATCH_DIR` (default: `./data/inbox`).
-For quick testing you can name files like `У277НА797.jpg` or `P066OT790.png` (MVP OCR reads plate from filename).
+Подробнее: [data/README.md](data/README.md). **БД и фото в репозиторий не коммитятся.**
 
-Run watcher:
+## REST API
 
-```bash
+```powershell
+.venv\Scripts\uvicorn app.main:app --reload --port 8000
+```
+
+Документация в браузере: <http://127.0.0.1:8000/docs>
+
+Полное описание на русском: [docs/API.md](docs/API.md)
+
+### Основные эндпоинты
+
+| Метод | Путь | Назначение |
+|--------|------|------------|
+| GET | `/health` | Проверка живости |
+| POST | `/recognize-event` | Номер от клиента → топливо + запись в БД |
+| GET | `/vehicle/{plate}` | Запись из кэша |
+| POST | `/recheck/run_due` | Обновить просроченные номера |
+
+## Watcher (папка inbox)
+
+Положите изображения в `data/inbox` (по умолчанию из `.env`).
+
+```powershell
 python -m app.cli watch
 ```
 
-Process one image:
+Одно фото вручную:
 
-```bash
-python -m app.cli ingest "path/to/У277НА797.jpg"
+```powershell
+python -m app.cli ingest "путь\к\фото.jpg"
 ```
 
-Clear DB (debug):
+Для быстрых тестов OCR можно назвать файл как номер: `А123ВС777.jpg`.
 
-```bash
+Очистить БД (отладка):
+
+```powershell
 python -m app.cli clear-db
 ```
 
-## Fresh machine / Git clone
+## Срок актуальности записей (TTL)
 
-- Commit: code + `.env.example` + empty `data/inbox` structure (see `data/README.md`).
-- Do **not** commit: `data/app.db`, photos, `data/pw-profile`, `.env`.
-- After clone: `pip install -r requirements.txt`, copy `.env`, run `python run_gui.py` — database appears empty and ready.
+После успешной проверки на сайте в БД ставится `next_recheck_at`:
 
-## Important note
+| Статус | По умолчанию |
+|--------|----------------|
+| Успех (`ok`, топливо известно) | 30 дней |
+| Неизвестно / не найдено | 7 дней |
+| Ошибка парсинга | 1 день |
 
-Parser first tries lightweight HTTP extraction. If site responds with anti-bot/slow dynamic content,
-it falls back to Playwright (real browser rendering, Chrome channel).
+В `.env`: `TTL_OK_DAYS`, `TTL_UNKNOWN_DAYS`, `TTL_ERROR_DAYS`.
 
-`unknown`/`not_found` cached records are rechecked on next request, so stale unknown values do not block fresh parsing.
+В GUI (админка) можно сохранить свои значения в `data/gui_settings.json`. Фоновый опрос просроченных номеров в GUI — каждые N секунд (настраивается в админке).
 
-## Parser tuning
+Плановый пересчёт по cron (UTC) при запуске API: `RECHECK_CRON` (по умолчанию `0 3 * * *`).
 
-For slow pages you can increase retries and delay in `.env`:
+## Клонирование с GitHub
 
-- `PARSER_ATTEMPTS=5`
-- `PARSER_DELAY_SECONDS=4`
-- `PARSER_TIMEOUT_SECONDS=45`
+```powershell
+git clone https://github.com/Seamoon228/DiplomNomera.git
+cd DiplomNomera
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python -m playwright install chrome
+copy .env.example .env
+.venv\Scripts\python.exe run_gui.py
+```
+
+**Не переносим через git:** `data/app.db`, фото, `data/pw-profile*`, `.env`. На новой машине БД пустая, создаётся сама.
+
+## Парсер Автокод
+
+Используется Playwright (канал Chrome, профиль в `data/pw-profile`). При капче страница ждёт редирект; в логах метки `[CAPTCHA]`, `[RECHECK]`.
+
+Если страницы грузятся долго, в `.env`:
+
+```env
+PARSER_ATTEMPTS=1
+PARSER_PLAYWRIGHT_WAIT_MS=15000
+PARSER_PLAYWRIGHT_EXTRA_WAIT_MS=12000
+```
+
+Не запускайте одновременно **GUI/watcher** и отдельный процесс с тем же профилем Chrome — один профиль на одну программу.
+
+## Selftest OCR
+
+Проверка распознавания по именам файлов в `data/processed`, `data/failed`, `data/inbox`:
+
+```powershell
+python run.py
+```
+
+Пункт **7**, или:
+
+```powershell
+python tools/selftest_ocr_by_filename.py
+```
+
+## Структура проекта
+
+```
+app/           — OCR, парсер, БД, API, GUI
+data/          — БД, фото, профиль браузера (локально)
+docs/API.md    — документация API
+run_gui.py     — GUI оператора АЗС
+run.py         — консольное меню
+requirements.txt
+```
