@@ -1,0 +1,19 @@
+fastapi
+uvicorn[standard]
+httpx
+beautifulsoup4
+apscheduler
+pydantic-settings
+python-dotenv
+playwright
+watchdog
+typer
+rich
+paddleocr==2.7.3
+paddlepaddle==2.6.2
+# PaddleOCR 2.7.x pins OpenCV <=4.6.0.66; those wheels expect NumPy 1.x ABI on Windows.
+# Pinning avoids the common crash: "numpy.core.multiarray failed to import".
+numpy==1.26.4
+setuptools>=65
+wheel
+Pillow>=10.0.0
