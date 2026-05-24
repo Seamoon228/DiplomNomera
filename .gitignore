@@ -1,12 +1,12 @@
-.venv/
-__pycache__/
-*.pyc
-.env
-
-# Runtime under data/ (see data/README.md)
-data/*
-!data/README.md
-!data/inbox/
-!data/processed/
-!data/failed/
-
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+
+# Runtime under data/ (see data/README.md)
+data/*
+!data/README.md
+!data/inbox/
+!data/processed/
+!data/failed/

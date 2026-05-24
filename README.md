@@ -21,6 +21,16 @@
 
 ### 1. Окружение
 
+**Рекомендуем Python 3.10–3.12.** На Linux с **Python 3.13** PaddleOCR 2.7 часто не ставится — берите 3.11:
+
+```bash
+sudo apt install python3.11 python3.11-venv python3-tk
+python3.11 -m venv .venv
+source .venv/bin/activate
+```
+
+Windows:
+
 ```powershell
 cd d:\DIPLOM_NOMERA_c
 python -m venv .venv
@@ -28,6 +38,14 @@ python -m venv .venv
 pip install -r requirements.txt
 python -m playwright install chromium
 python -m playwright install chrome
+```
+
+Linux:
+
+```bash
+pip install -r requirements.txt
+python -m playwright install chromium
+sudo python -m playwright install-deps chromium   # при необходимости
 ```
 
 Первый запуск OCR (PaddleOCR) может занять несколько минут — модели подгружаются один раз.
